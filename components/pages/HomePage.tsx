@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import SongCard from '@/components/SongCard';
+import UploadSongModal from '@/components/UploadSongModal';
 import { useMusicStore } from '@/lib/store/useMusicStore';
 import { getPlaylists, getPaginatedSongs } from '@/services/musicApi';
 import { useDebounce } from '@/lib/hooks/useDebounce';
@@ -16,6 +17,7 @@ import {
   Search,
   Disc3,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { Song } from '@/types';
 
@@ -45,6 +47,7 @@ export default function HomePage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalSongs, setTotalSongs] = useState(0);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
 
   const debouncedQuery = useDebounce(searchQuery, 400);
   const isSearching = Boolean(debouncedQuery.trim() || selectedGenre || selectedArtist || selectedAlbum);
@@ -116,8 +119,19 @@ export default function HomePage() {
 
     fetchSongs();
 
+    const handleSongUploaded = (event: Event) => {
+      const customEvent = event as CustomEvent<Song>;
+      if (customEvent.detail) {
+        setItems((prev) => [customEvent.detail, ...prev]);
+      } else {
+        fetchSongs();
+      }
+    };
+    window.addEventListener('musekit:song-uploaded', handleSongUploaded);
+
     return () => {
       isCancelled = true;
+      window.removeEventListener('musekit:song-uploaded', handleSongUploaded);
     };
   }, [currentPage, debouncedQuery, selectedGenre, selectedArtist, selectedAlbum]);
 
@@ -138,11 +152,21 @@ export default function HomePage() {
   return (
     <div className='space-y-8 pb-12' ref={libraryRef}>
       {/* Header Section */}
-      <section className='flex items-center justify-between'>
+      <section className='flex items-center justify-between gap-4'>
         <h1 className='text-3xl sm:text-4xl font-bold tracking-tight text-stone-900'>
           Your Library
         </h1>
+        <button
+          type='button'
+          onClick={() => setUploadModalOpen(true)}
+          className='flex items-center gap-2 rounded-full bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-black transition shadow-sm cursor-pointer'
+        >
+          <Upload size={14} />
+          <span>Upload Song</span>
+        </button>
       </section>
+
+      <UploadSongModal isOpen={uploadModalOpen} onClose={() => setUploadModalOpen(false)} />
 
       {/* Recently Played Section (Visible when NOT searching) */}
       {!isSearching && recentlyPlayed && recentlyPlayed.length > 0 && (

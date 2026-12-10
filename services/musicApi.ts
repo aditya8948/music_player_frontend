@@ -1,4 +1,4 @@
-import { Playlist, SearchFilters, Song, PaginatedSongsResponse } from '@/types';
+import { Playlist, SearchFilters, Song, PaginatedSongsResponse, User } from '@/types';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || (typeof window !== 'undefined' ? `${window.location.protocol}//${window.location.hostname}:9090` : 'http://localhost:9090');
 const DEFAULT_FALLBACK_COVER = '/default_cover.jpg';
@@ -222,6 +222,118 @@ export async function getPaginatedSongs({
 
   inFlightSongs.set(cacheKey, reqPromise);
   return reqPromise;
+}
+
+/**
+ * Fetch current user's profile (including role and subscriptionTier) from backend
+ */
+export async function getCurrentUserProfile(): Promise<User | null> {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('auth-token') : null;
+  if (!token) return null;
+
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/users/me`, {
+      headers: getAuthHeaders(false),
+      cache: 'no-store'
+    });
+    if (res.ok) {
+      const user: User = await res.json();
+      localStorage.setItem('music-auth', JSON.stringify(user));
+      return user;
+    }
+  } catch (err) {
+    console.warn('Failed to refresh user profile:', err);
+  }
+  return null;
+}
+
+export async function upgradeToPremium(): Promise<User> {
+  const res = await fetch(`${API_BASE_URL}/api/users/upgrade-premium`, {
+    method: 'POST',
+    headers: getAuthHeaders(false),
+  });
+  if (!res.ok) {
+    let message = 'Failed to upgrade to Premium';
+    try {
+      const errBody = await res.json();
+      if (errBody?.message || errBody?.error) {
+        message = errBody.message || errBody.error;
+      }
+    } catch {
+      // ignore non-JSON error payload
+    }
+    throw new Error(message);
+  }
+  const user: User = await res.json();
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('music-auth', JSON.stringify(user));
+  }
+  return user;
+}
+
+/**
+ * Upload a new song (enforced by Apache Ranger: ARTIST or ADMIN only)
+ */
+export async function uploadSong(formData: FormData): Promise<Song> {
+  const headers: Record<string, string> = {};
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('auth-token');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const userEmail = getCurrentUserEmail();
+    if (userEmail && userEmail.includes('@')) headers['X-User-Email'] = userEmail;
+  }
+
+  const res = await fetch(`${API_BASE_URL}/api/songs/upload`, {
+    method: 'POST',
+    headers,
+    body: formData
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.message || `Upload failed (HTTP ${res.status})`);
+  }
+
+  return await res.json();
+}
+
+/**
+ * Verify Apache Ranger 'stream' permission before playing a track (especially PREMIUM tracks)
+ */
+export async function authorizeSongStream(songId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/songs/${songId}`, {
+    headers: getAuthHeaders(false),
+    cache: 'no-store'
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.message || `Streaming denied (HTTP ${res.status})`);
+  }
+}
+
+/**
+ * Authenticated download using JWT so Apache Ranger evaluates and audits download permissions
+ */
+export async function downloadSongFile(songId: string, title: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/songs/${songId}/download`, {
+    headers: getAuthHeaders(false)
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.message || `Download denied (HTTP ${res.status})`);
+  }
+
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${title.replace(/[^a-zA-Z0-9.-]/g, '_')}.mp3`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
 }
 
 /**

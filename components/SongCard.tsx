@@ -19,7 +19,8 @@ import {
   removeSongFromPlaylist as removeSongFromPlaylistApi, 
   getPlaylists, 
   createPlaylist, 
-  getDownloadUrl, 
+  authorizeSongStream,
+  downloadSongFile,
   safeMediaUrl 
 } from '@/services/musicApi';
 
@@ -47,6 +48,7 @@ export default function SongCard({
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -74,13 +76,33 @@ export default function SongCard({
   const isCurrentSong = currentSong?.id === song.id;
   const isCurrentlyPlaying = isCurrentSong && isPlaying;
 
-  const handlePlayPause = (e?: React.MouseEvent) => {
+  const handlePlayPause = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (isCurrentSong) {
       togglePlay();
-    } else {
-      setCurrentSong(song);
-      startPlayback();
+      return;
+    }
+
+    if (song.accessTier === 'PREMIUM') {
+      try {
+        await authorizeSongStream(song.id);
+      } catch (err: any) {
+        setAccessError(err.message || 'Premium subscription required');
+        setTimeout(() => setAccessError(null), 3500);
+        return;
+      }
+    }
+
+    setCurrentSong(song);
+    startPlayback();
+  };
+
+  const handleDownload = async () => {
+    try {
+      await downloadSongFile(song.id, song.title);
+    } catch (err: any) {
+      setFeedback(err.message || 'Download denied by Apache Ranger');
+      setTimeout(() => setFeedback(null), 3000);
     }
   };
 
@@ -157,6 +179,20 @@ export default function SongCard({
           className='object-cover group-hover/cover:scale-105 transition duration-300' 
         />
         <div className='absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent' />
+
+        {/* Premium Tier Badge */}
+        {song.accessTier === 'PREMIUM' && (
+          <div className='absolute top-2 right-2 rounded-full bg-amber-400/95 px-2 py-0.5 text-[9px] font-extrabold tracking-wider text-stone-950 shadow-sm'>
+            PREMIUM
+          </div>
+        )}
+
+        {/* Access Denied Overlay Banner */}
+        {accessError && (
+          <div className='absolute inset-x-2 top-2 z-10 rounded-lg bg-rose-950/90 px-2.5 py-1.5 text-[10px] font-medium text-rose-100 shadow-lg'>
+            {accessError}
+          </div>
+        )}
 
         {/* Live Playing Badge */}
         {isCurrentlyPlaying && (
@@ -307,15 +343,15 @@ export default function SongCard({
                     )}
                   </div>
 
-                  {/* Direct download option */}
-                  <a
-                    href={getDownloadUrl(song.id)}
-                    download
-                    className='w-full flex items-center gap-1.5 px-2.5 py-1.5 mt-0.5 rounded-lg text-xs text-stone-500 hover:bg-stone-50 hover:text-stone-900 transition'
+                  {/* Authenticated download option (enforced by Apache Ranger) */}
+                  <button
+                    type='button'
+                    onClick={handleDownload}
+                    className='w-full flex items-center gap-1.5 px-2.5 py-1.5 mt-0.5 rounded-lg text-xs text-stone-500 hover:bg-stone-50 hover:text-stone-900 transition cursor-pointer'
                   >
                     <Download size={13} />
                     <span>Download</span>
-                  </a>
+                  </button>
                 </>
               )}
             </div>

@@ -1,4 +1,6 @@
 export type Genre = 'Electronic' | 'Indie' | 'Soul' | 'Jazz' | 'Hip Hop' | 'Pop' | 'Alt Rock' | 'Afrobeat' | 'Ambient' | 'Classical';
+export type UserRole = 'USER' | 'ARTIST' | 'ADMIN';
+export type SubscriptionTier = 'FREE' | 'PREMIUM';
 
 export interface Song {
   id: string;
@@ -10,6 +12,8 @@ export interface Song {
   releaseYear: number;
   coverImageUrl: string;
   audioUrl: string;
+  accessTier?: SubscriptionTier;
+  uploadedBy?: string;
 }
 
 export interface Playlist {
@@ -25,6 +29,8 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  role?: UserRole;
+  subscriptionTier?: SubscriptionTier;
 }
 
 export interface SearchFilters {

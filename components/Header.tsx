@@ -1,13 +1,16 @@
 "use client";
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Search, LogOut, X } from 'lucide-react';
+import { Search, LogOut, X, Crown } from 'lucide-react';
 import { useMusicStore } from '@/lib/store/useMusicStore';
 import { logoutFromZitadel } from '@/lib/auth/zitadelAuth';
+import { getCurrentUserProfile, upgradeToPremium } from '@/services/musicApi';
 
 export default function Header() {
   const pathname = usePathname();
+  const [upgrading, setUpgrading] = useState(false);
   const { 
     searchQuery, 
     setSearchQuery, 
@@ -16,6 +19,14 @@ export default function Header() {
     setPlaylists,
     clearRecentlyPlayed
   } = useMusicStore();
+
+  useEffect(() => {
+    getCurrentUserProfile().then((profile) => {
+      if (profile) {
+        setAuthUser(profile);
+      }
+    });
+  }, [setAuthUser]);
 
   const applySearch = (value: string) => {
     setSearchQuery(value);
@@ -91,15 +102,54 @@ export default function Header() {
           )}
         </div>
 
-        {/* Right: Clean User Profile & Logout */}
-        <div className='flex items-center gap-3'>
+        {/* Right: Premium Upgrade / Badge, User Profile & Logout */}
+        <div className='flex items-center gap-2.5'>
+          {authUser && authUser.subscriptionTier !== 'PREMIUM' && (
+            <button
+              type='button'
+              disabled={upgrading}
+              onClick={async () => {
+                if (upgrading) return;
+                setUpgrading(true);
+                try {
+                  const updated = await upgradeToPremium();
+                  setAuthUser(updated);
+                } catch (err) {
+                  alert(err instanceof Error ? err.message : 'Failed to upgrade to Premium');
+                } finally {
+                  setUpgrading(false);
+                }
+              }}
+              className='flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 transition cursor-pointer shadow-xs disabled:opacity-60 disabled:cursor-not-allowed'
+              title='Upgrade your account to Premium'
+            >
+              <Crown size={13} />
+              <span className='hidden sm:inline'>{upgrading ? 'Upgrading...' : 'Go Premium'}</span>
+            </button>
+          )}
+
+          {authUser?.subscriptionTier === 'PREMIUM' && (
+            <span
+              className='flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-semibold'
+              title='Active Premium Subscription'
+            >
+              <Crown size={12} />
+              <span className='hidden sm:inline'>Premium</span>
+            </span>
+          )}
+
           <div className='flex items-center gap-2'>
             <div className='h-7 w-7 rounded-full bg-stone-100 border border-stone-300 text-stone-800 font-semibold text-xs flex items-center justify-center shadow-xs'>
               {userInitial}
             </div>
-            <span className='text-xs font-medium text-stone-800 hidden sm:inline max-w-[120px] truncate'>
-              {authUser?.name ?? 'Account'}
-            </span>
+            <div className='hidden sm:flex flex-col leading-tight'>
+              <span className='text-xs font-medium text-stone-800 max-w-[120px] truncate'>
+                {authUser?.name ?? 'Account'}
+              </span>
+              <span className='text-[10px] font-semibold text-stone-500'>
+                {authUser?.role ?? 'USER'} · {authUser?.subscriptionTier ?? 'FREE'}
+              </span>
+            </div>
           </div>
 
           <div className='h-4 w-px bg-stone-200' />
